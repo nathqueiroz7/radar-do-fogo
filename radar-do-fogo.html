@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Radar do Fogo</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+  :root{color-scheme:light dark;--fundo:#eef1ee;--caixa:#fff;--texto:#1d2420;--linha:#c5cec8;--brasa:#b83a0e}
+  @media(prefers-color-scheme:dark){:root{--fundo:#151a17;--caixa:#202723;--texto:#e8ede9;--linha:#3b453f;--brasa:#c9481a}}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,sans-serif;background:var(--fundo);color:var(--texto);line-height:1.5}
+  header{background:var(--brasa);color:#fff;padding:14px 16px}
+  h1,p{margin:0} h2{font-size:1.1rem;margin:0 0 8px}
+  main{display:grid;grid-template-columns:2fr 1fr;gap:16px;padding:16px}
+  @media(max-width:760px){main{grid-template-columns:1fr}}
+  #mapa{height:60vh;min-height:320px;border:1px solid var(--linha)}
+  section{background:var(--caixa);padding:12px;margin-bottom:16px;border:1px solid var(--linha)}
+  label{display:block;margin-bottom:8px}
+  select,button{font:inherit;padding:8px}
+  select{width:100%}
+  button{cursor:pointer}
+  .principal{width:100%;background:var(--brasa);color:#fff;border:0}
+  ul{list-style:none;padding:0;margin:0}
+  li{border-top:1px solid var(--linha);padding:8px 0}
+  .reincidente{color:var(--brasa);font-weight:700}
+  #aviso{margin-top:8px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Radar do Fogo</h1>
+  <p>Protótipo acadêmico: os dados ficam só neste navegador e nada é enviado à prefeitura.</p>
+</header>
+<main>
+  <div>
+    <div id="mapa"></div>
+    <p>Clique no mapa para marcar o local. Círculos vermelhos indicam reincidência; laranja, registro comum; verde, resolvido.</p>
+  </div>
+  <div>
+    <section>
+      <h2>Registrar queimada</h2>
+      <label>Tipo
+        <select id="tipo">
+          <option>Lixo</option><option>Mato</option><option>Terreno baldio</option>
+        </select>
+      </label>
+      <label><input type="checkbox" id="risco"> Há risco imediato a pessoas ou casas</label>
+      <p id="bombeiros" hidden><a href="tel:193">Ligue agora para os bombeiros (193)</a></p>
+      <button class="principal" id="registrar">Registrar queimada</button>
+      <p id="aviso" role="status"></p>
+    </section>
+    <section>
+      <h2>Ocorrências</h2>
+      <ul id="lista"></ul>
+      <button id="limpar">Apagar todos os registros</button>
+    </section>
+  </div>
+</main>
+<script>
+// Ajuste para o centro do seu município [latitude, longitude]
+const CENTRO = [-5.0892, -42.8019];
+const RAIO_M = 200, DIAS = 90, MINIMO = 3; // regra definida para o protótipo
+const CHAVE = 'focoalerta';
+const STATUS = ['Recebida', 'Em atendimento', 'Resolvida'];
+const $ = id => document.getElementById(id);
+
+let dados = [];
+try { dados = JSON.parse(localStorage.getItem(CHAVE)) || []; } catch (e) {}
+
+const mapa = L.map('mapa').setView(CENTRO, 14);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19, attribution: '&copy; OpenStreetMap'
+}).addTo(mapa);
+const camada = L.layerGroup().addTo(mapa);
+let escolhido = null, marcador = null;
+
+mapa.on('click', e => {
+  escolhido = e.latlng;
+  if (marcador) marcador.setLatLng(escolhido);
+  else marcador = L.marker(escolhido).addTo(mapa);
+  $('aviso').textContent = 'Local marcado.';
+});
+
+// Conta registros próximos e recentes, incluindo o próprio
+function reincidente(o) {
+  const limite = Date.now() - DIAS * 86400000;
+  if (o.data < limite) return false;
+  return dados.filter(v =>
+    v.data >= limite && mapa.distance([o.lat, o.lng], [v.lat, v.lng]) <= RAIO_M
+  ).length >= MINIMO;
+}
+
+function salvar() {
+  try { localStorage.setItem(CHAVE, JSON.stringify(dados)); }
+  catch (e) { $('aviso').textContent = 'Este navegador não permitiu salvar os dados.'; }
+}
+
+function desenhar() {
+  camada.clearLayers();
+  $('lista').innerHTML = dados.length ? '' : '<li>Nenhum registro. Marque um local no mapa para começar.</li>';
+  [...dados].reverse().forEach(o => {
+    const rep = reincidente(o);
+    const cor = o.status === 2 ? '#1f7a3d' : rep ? '#c40000' : '#e8870e';
+    L.circleMarker([o.lat, o.lng], { radius: rep ? 12 : 8, color: cor, fillOpacity: .7 })
+      .bindPopup(`${o.tipo}: ${STATUS[o.status]}`).addTo(camada);
+
+    const li = document.createElement('li');
+    li.innerHTML = `<b>${o.tipo}</b>, ${new Date(o.data).toLocaleString('pt-BR')}
+      ${o.risco ? '<br>Risco imediato' : ''}
+      ${rep ? '<br><span class="reincidente">Local reincidente</span>' : ''}<br>`;
+    const sel = document.createElement('select');
+    sel.setAttribute('aria-label', 'Status da ocorrência');
+    STATUS.forEach((s, i) => sel.add(new Option(s, i, false, i === o.status)));
+    sel.onchange = () => { o.status = Number(sel.value); salvar(); desenhar(); };
+    li.append(sel);
+    $('lista').append(li);
+  });
+}
+
+$('risco').onchange = e => $('bombeiros').hidden = !e.target.checked;
+
+$('registrar').onclick = () => {
+  if (!escolhido) { $('aviso').textContent = 'Clique no mapa para marcar o local antes de registrar.'; return; }
+  dados.push({ lat: escolhido.lat, lng: escolhido.lng, tipo: $('tipo').value,
+               risco: $('risco').checked, status: 0, data: Date.now() });
+  $('aviso').textContent = 'Queimada registrada.';
+  salvar(); desenhar();
+  mapa.removeLayer(marcador);
+  marcador = escolhido = null;
+  $('risco').checked = false; $('bombeiros').hidden = true;
+};
+
+// Confirmação em dois cliques
+let confirmar = false;
+$('limpar').onclick = () => {
+  if (!confirmar) { confirmar = true; $('limpar').textContent = 'Clique de novo para apagar'; return; }
+  dados = []; confirmar = false; $('limpar').textContent = 'Apagar todos os registros';
+  salvar(); desenhar();
+};
+
+desenhar();
+</script>
+</body>
+</html>
