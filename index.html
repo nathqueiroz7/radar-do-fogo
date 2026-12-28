@@ -35,6 +35,12 @@
   li{border-top:1px solid var(--linha);padding:10px 0}
   li select{display:block;margin-top:6px}
   .reincidente{color:var(--brasa);font-weight:700}
+  .resumo{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:16px 16px 0;max-width:1300px;margin:auto}
+  .resumo div{background:var(--caixa);border:1px solid var(--linha);border-radius:12px;padding:8px;text-align:center}
+  .resumo b{display:block;font-size:1.5rem}
+  #gps{width:100%}
+  li img{display:block;max-width:100%;max-height:220px;border-radius:8px;margin-top:6px}
+  #foto{display:block;max-width:100%;margin-top:4px}
 </style>
 </head>
 <body>
@@ -43,6 +49,11 @@
   <p>Viu uma queimada em Piripiri? Marque no mapa.</p>
   <p><small style="color:#fff">Protótipo acadêmico: os dados ficam só neste navegador e nada é enviado à prefeitura ou aos bombeiros.</small></p>
 </header>
+<div class="resumo">
+  <div><b id="total">0</b>Registros</div>
+  <div><b id="resolvidos">0</b>Resolvidos</div>
+  <div><b id="reincidentes">0</b>Locais reincidentes</div>
+</div>
 <main>
   <div>
     <div id="mapa"></div>
@@ -58,7 +69,8 @@
       <h2>Registrar queimada</h2>
       <p class="suave">Avise onde há fogo ou fumaça, em 3 passos.</p>
       <h3>1. Onde é?</h3>
-      <p>Toque no mapa, no local do fogo.</p>
+      <p>Toque no mapa, no local do fogo. Se você estiver nele:</p>
+      <button id="gps">Usar minha localização</button>
       <p id="aviso" role="status">Nenhum local marcado.</p>
       <h3>2. O que está queimando?</h3>
       <div class="opcoes">
@@ -71,6 +83,9 @@
         <label><input type="checkbox" id="risco">Sim, há pessoas ou casas em risco</label>
       </div>
       <p id="bombeiros" hidden><a href="tel:193">Ligue para os bombeiros: 193</a></p>
+      <h3>Foto (opcional)</h3>
+      <label for="foto"><small>Não fotografe rostos nem placas de veículos. Não se aproxime do fogo.</small></label>
+      <input type="file" id="foto" accept="image/*">
       <button class="principal" id="registrar">Registrar queimada</button>
     </section>
     <section>
@@ -98,12 +113,33 @@ L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
 const camada = L.layerGroup().addTo(mapa);
 let escolhido = null, marcador = null;
 
-mapa.on('click', e => {
-  escolhido = e.latlng;
+function marcar(local) {
+  escolhido = local;
   if (marcador) marcador.setLatLng(escolhido);
   else marcador = L.marker(escolhido).addTo(mapa);
   $('aviso').textContent = 'Local marcado.';
-});
+}
+mapa.on('click', e => marcar(e.latlng));
+
+$('gps').onclick = () => {
+  const falha = () => $('aviso').textContent = 'Não foi possível obter a localização. Toque no mapa.';
+  if (!navigator.geolocation) return falha();
+  $('aviso').textContent = 'Buscando sua localização...';
+  navigator.geolocation.getCurrentPosition(p => {
+    marcar(L.latLng(p.coords.latitude, p.coords.longitude));
+    mapa.setView(escolhido, 17);
+    $('aviso').textContent = 'Local marcado. Confira no mapa e toque nele para corrigir, se precisar.';
+  }, falha, { enableHighAccuracy: true, timeout: 10000 });
+};
+
+// Agrupa reincidentes próximos para contar cada local uma vez
+function contarLocais() {
+  const locais = [];
+  dados.filter(reincidente).forEach(o => {
+    if (!locais.some(l => mapa.distance([l.lat, l.lng], [o.lat, o.lng]) <= RAIO_M)) locais.push(o);
+  });
+  return locais.length;
+}
 
 // Conta registros próximos e recentes, incluindo o próprio
 function reincidente(o) {
@@ -115,11 +151,14 @@ function reincidente(o) {
 }
 
 function salvar() {
-  try { localStorage.setItem(CHAVE, JSON.stringify(dados)); }
-  catch (e) { $('aviso').textContent = 'Este navegador não permitiu salvar os dados.'; }
+  try { localStorage.setItem(CHAVE, JSON.stringify(dados)); return true; }
+  catch (e) { $('aviso').textContent = 'Não foi possível salvar: o armazenamento está cheio ou bloqueado.'; return false; }
 }
 
 function desenhar() {
+  $('total').textContent = dados.length;
+  $('resolvidos').textContent = dados.filter(o => o.status === 2).length;
+  $('reincidentes').textContent = contarLocais();
   camada.clearLayers();
   $('lista').innerHTML = dados.length ? '' : '<li>Nenhum registro. Marque um local no mapa para começar.</li>';
   [...dados].reverse().forEach(o => {
@@ -136,6 +175,11 @@ function desenhar() {
     sel.setAttribute('aria-label', 'Status da ocorrência');
     STATUS.forEach((s, i) => sel.add(new Option(s, i, false, i === o.status)));
     sel.onchange = () => { o.status = Number(sel.value); salvar(); desenhar(); };
+    if (o.foto) {
+      const img = new Image();
+      img.src = o.foto; img.alt = 'Foto da queimada';
+      li.append(img);
+    }
     li.append(sel);
     $('lista').append(li);
   });
@@ -143,12 +187,40 @@ function desenhar() {
 
 $('risco').onchange = e => $('bombeiros').hidden = !e.target.checked;
 
-$('registrar').onclick = () => {
+// Reduz a foto para caber no armazenamento do navegador
+function reduzirFoto(arquivo) {
+  return new Promise((ok, erro) => {
+    const img = new Image(), url = URL.createObjectURL(arquivo);
+    img.onload = () => {
+      const k = Math.min(1, 600 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = img.width * k; c.height = img.height * k;
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      ok(c.toDataURL('image/jpeg', 0.6));
+    };
+    img.onerror = erro;
+    img.src = url;
+  });
+}
+
+$('registrar').onclick = async () => {
   if (!escolhido) { $('aviso').textContent = 'Clique no mapa para marcar o local antes de registrar.'; return; }
-  dados.push({ lat: escolhido.lat, lng: escolhido.lng, tipo: document.querySelector('[name=tipo]:checked').value,
+  const local = escolhido, arquivo = $('foto').files[0];
+  let foto = null;
+  $('registrar').disabled = true;
+  try { if (arquivo) foto = await reduzirFoto(arquivo); }
+  catch (e) {
+    $('aviso').textContent = 'Não foi possível ler a foto. Escolha outra ou registre sem foto.';
+    $('foto').value = ''; $('registrar').disabled = false; return;
+  }
+  $('registrar').disabled = false;
+  dados.push({ foto, lat: local.lat, lng: local.lng, tipo: document.querySelector('[name=tipo]:checked').value,
                risco: $('risco').checked, status: 0, data: Date.now() });
   $('aviso').textContent = 'Queimada registrada.';
-  salvar(); desenhar();
+  if (!salvar()) { dados.pop(); return; }
+  desenhar();
+  $('foto').value = '';
   mapa.removeLayer(marcador);
   marcador = escolhido = null;
   $('risco').checked = false; $('bombeiros').hidden = true;
