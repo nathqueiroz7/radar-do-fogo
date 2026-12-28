@@ -8,49 +8,70 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <style>
-  :root{color-scheme:light dark;--fundo:#eef1ee;--caixa:#fff;--texto:#1d2420;--linha:#c5cec8;--brasa:#b83a0e}
-  @media(prefers-color-scheme:dark){:root{--fundo:#151a17;--caixa:#202723;--texto:#e8ede9;--linha:#3b453f;--brasa:#c9481a}}
+  :root{color-scheme:light dark;--fundo:#f3f5f2;--caixa:#fff;--texto:#1f2823;--suave:#56635b;--linha:#d5ddd7;--brasa:#b83a0e;--marcado:#fdeee7}
+  @media(prefers-color-scheme:dark){:root{--fundo:#141917;--caixa:#1e2521;--texto:#e9eeea;--suave:#a9b5ad;--linha:#364039;--brasa:#c9481a;--marcado:#3a251c}}
   *{box-sizing:border-box}
   body{margin:0;font-family:system-ui,sans-serif;background:var(--fundo);color:var(--texto);line-height:1.5}
-  header{background:var(--brasa);color:#fff;padding:14px 16px}
-  h1,p{margin:0} h2{font-size:1.1rem;margin:0 0 8px}
-  main{display:grid;grid-template-columns:2fr 1fr;gap:16px;padding:16px}
+  header{background:var(--brasa);color:#fff;padding:18px 20px}
+  h1,p{margin:0} h1{font-size:1.8rem}
+  h2{font-size:1.15rem;margin:0 0 4px} h3{font-size:1rem;margin:16px 0 6px}
+  main{display:grid;grid-template-columns:minmax(0,2fr) minmax(280px,1fr);gap:16px;padding:16px;max-width:1300px;margin:auto}
   @media(max-width:760px){main{grid-template-columns:1fr}}
-  #mapa{height:60vh;min-height:320px;border:1px solid var(--linha)}
-  section{background:var(--caixa);padding:12px;margin-bottom:16px;border:1px solid var(--linha)}
-  label{display:block;margin-bottom:8px}
-  select,button{font:inherit;padding:8px}
-  select{width:100%}
+  #mapa{height:65vh;min-height:340px;border-radius:12px;border:1px solid var(--linha)}
+  section{background:var(--caixa);padding:16px;margin-bottom:16px;border:1px solid var(--linha);border-radius:12px}
+  .suave,small{color:var(--suave)}
+  .legenda{display:flex;flex-wrap:wrap;gap:14px;margin-top:8px}
+  .legenda i{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px}
+  .opcoes{display:grid;gap:6px}
+  .opcoes label{display:flex;gap:10px;align-items:center;border:1px solid var(--linha);border-radius:8px;padding:8px 10px;cursor:pointer}
+  .opcoes label:has(:checked){border-color:var(--brasa);background:var(--marcado)}
+  input{accent-color:var(--brasa)}
+  #aviso{margin:8px 0;font-weight:600}
+  select,button{font:inherit;padding:8px;border-radius:8px}
   button{cursor:pointer}
-  .principal{width:100%;background:var(--brasa);color:#fff;border:0}
-  ul{list-style:none;padding:0;margin:0}
-  li{border-top:1px solid var(--linha);padding:8px 0}
+  .principal{width:100%;margin-top:14px;padding:12px;background:var(--brasa);color:#fff;border:0;font-weight:700}
+  #bombeiros a{display:block;margin-top:8px;padding:10px;border:2px solid var(--brasa);border-radius:8px;color:inherit;font-weight:700;text-align:center}
+  ul{list-style:none;padding:0;margin:0 0 10px}
+  li{border-top:1px solid var(--linha);padding:10px 0}
+  li select{display:block;margin-top:6px}
   .reincidente{color:var(--brasa);font-weight:700}
-  #aviso{margin-top:8px}
 </style>
 </head>
 <body>
 <header>
   <h1>Radar do Fogo</h1>
-  <p>Protótipo acadêmico: os dados ficam só neste navegador e nada é enviado à prefeitura.</p>
+  <p>Viu uma queimada em Piripiri? Marque no mapa.</p>
+  <p><small style="color:#fff">Protótipo acadêmico: os dados ficam só neste navegador e nada é enviado à prefeitura ou aos bombeiros.</small></p>
 </header>
 <main>
   <div>
     <div id="mapa"></div>
-    <p>Clique no mapa para marcar o local. Círculos vermelhos indicam reincidência; laranja, registro comum; verde, resolvido.</p>
+    <p class="legenda">
+      <span><i style="background:#e8870e"></i>Registro comum</span>
+      <span><i style="background:#c40000"></i>Local reincidente</span>
+      <span><i style="background:#1f7a3d"></i>Resolvida</span>
+    </p>
+    <p class="suave">Reincidente: 3 ou mais registros num raio de 200 m em 90 dias.</p>
   </div>
   <div>
     <section>
       <h2>Registrar queimada</h2>
-      <label>Tipo
-        <select id="tipo">
-          <option>Lixo</option><option>Mato</option><option>Terreno baldio</option>
-        </select>
-      </label>
-      <label><input type="checkbox" id="risco"> Há risco imediato a pessoas ou casas</label>
-      <p id="bombeiros" hidden><a href="tel:193">Ligue agora para os bombeiros (193)</a></p>
+      <p class="suave">Avise onde há fogo ou fumaça, em 3 passos.</p>
+      <h3>1. Onde é?</h3>
+      <p>Toque no mapa, no local do fogo.</p>
+      <p id="aviso" role="status">Nenhum local marcado.</p>
+      <h3>2. O que está queimando?</h3>
+      <div class="opcoes">
+        <label><input type="radio" name="tipo" value="Lixo" checked>🗑️ Lixo</label>
+        <label><input type="radio" name="tipo" value="Mato">🌿 Mato ou vegetação</label>
+        <label><input type="radio" name="tipo" value="Terreno baldio">🏚️ Terreno baldio</label>
+      </div>
+      <h3>3. Há perigo agora?</h3>
+      <div class="opcoes">
+        <label><input type="checkbox" id="risco">Sim, há pessoas ou casas em risco</label>
+      </div>
+      <p id="bombeiros" hidden><a href="tel:193">Ligue para os bombeiros: 193</a></p>
       <button class="principal" id="registrar">Registrar queimada</button>
-      <p id="aviso" role="status"></p>
     </section>
     <section>
       <h2>Ocorrências</h2>
@@ -61,7 +82,7 @@
 </main>
 <script>
 // Ajuste para o centro do seu município [latitude, longitude]
-const CENTRO = [-5.0892, -42.8019];
+const CENTRO = [-4.2733, -41.7767];
 const RAIO_M = 200, DIAS = 90, MINIMO = 3; // regra definida para o protótipo
 const CHAVE = 'focoalerta';
 const STATUS = ['Recebida', 'Em atendimento', 'Resolvida'];
@@ -124,7 +145,7 @@ $('risco').onchange = e => $('bombeiros').hidden = !e.target.checked;
 
 $('registrar').onclick = () => {
   if (!escolhido) { $('aviso').textContent = 'Clique no mapa para marcar o local antes de registrar.'; return; }
-  dados.push({ lat: escolhido.lat, lng: escolhido.lng, tipo: $('tipo').value,
+  dados.push({ lat: escolhido.lat, lng: escolhido.lng, tipo: document.querySelector('[name=tipo]:checked').value,
                risco: $('risco').checked, status: 0, data: Date.now() });
   $('aviso').textContent = 'Queimada registrada.';
   salvar(); desenhar();
